@@ -1,0 +1,18 @@
+{
+  "title": "Weekend Doubles",
+  "fps": "60000/1001",
+  "width": 640, "height": 360,
+  "sources": {
+    "A": {"file": "court.mov", "frames": 480, "start_frame": 0}
+  },
+  "rallies": [
+    {"id":"P01", "keep":true, "highlight":true, "featured":["Blue"],
+     "winners":["Blue","Green"],
+     "parts":[{"src":"A", "in":30, "out":210,
+               "camera":[[0,0.5,0.5,1.15],[75,0.55,0.5,1.24],[179,0.5,0.5,1.03]]}]},
+    {"id":"P02", "keep":false, "highlight":false, "featured":[],
+     "winners":null, "parts":[{"src":"A","in":210,"out":250}]},
+    {"id":"P03", "keep":true, "highlight":true, "featured":["Blue"],
+     "winners":null, "chapter":"Tiebreak", "parts":[{"src":"A","in":270,"out":450}]}
+  ]
+}
