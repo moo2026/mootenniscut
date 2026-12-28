@@ -1,5 +1,6 @@
 ---
 name: mootenniscut
+license: "LicenseRef-MITNC-1.0 (see LICENSE)"
 description: 把网球单打、双打录像按完整回合剪成比赛正片、精彩集锦和个人得分集锦。用于 Final Cut Pro 初剪、跟随构图、FCPXML 手剪对照、发球估速、球迹叠层和成片检查。只分析击球技术或制作训练手记时另选教学工作流。
 ---
 

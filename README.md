@@ -42,3 +42,11 @@ python3 -B tests/smoke.py "$WORK/tennis-demo" --overlay
 ## 数据与隐私
 
 脚本在本机处理媒体。请将比赛视频、真实名单、回合清单和成片放在仓库外。生成的 FCPXML 含原片的本地路径，手剪报告包含媒体名和片段名，分享前请检查。仓库内只附虚构的回合与球路数据。
+
+## 许可证
+
+本项目采用 [MITNC-1.0（MIT + NO CLAUDE）](LICENSE)，版权归 moo2026 所有。
+
+本项目公开源码。除许可证第 2 条列明的 Anthropic 及其他被排除主体外，获许可者可依条款使用、修改、分发和商用。复制本项目或其实质性部分时须保留版权声明、许可声明和第 2 条全文。再分发、再许可及衍生作品仍受第 2 条约束。具体范围以仓库中的 [LICENSE](LICENSE) 为准。
+
+许可证标识为 `LicenseRef-MITNC-1.0`。[查看上游 1.0 存档](https://github.com/the-shop/mitnc/blob/main/versions/MITNC-1.0/LICENSE)。
