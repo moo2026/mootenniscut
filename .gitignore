@@ -1,0 +1,26 @@
+# Only the distributable skill belongs here.
+*
+!/.gitignore
+!/README.md
+!/SKILL.md
+!/agents/
+!/agents/openai.yaml
+!/examples/
+!/examples/match.json
+!/examples/overlay.json
+!/references/
+!/references/editorial.md
+!/references/tools.md
+!/references/finish.md
+!/scripts/
+!/scripts/edit.py
+!/scripts/compare.py
+!/scripts/estimate_serve.py
+!/scripts/overlay.py
+!/scripts/scan.py
+!/scripts/check_video.py
+!/tests/
+!/tests/test_editor.py
+!/tests/smoke.py
+!/LICENSE
+!/LICENSE.md
