@@ -1,0 +1,4 @@
+interface:
+  display_name: "mootenniscut · 网球比赛剪辑"
+  short_description: "按完整回合剪辑网球比赛，生成可编辑的时间线并核对手剪与成片"
+  default_prompt: "用 $mootenniscut 整理这场网球比赛，先交付可手剪的完整回合初剪。"
