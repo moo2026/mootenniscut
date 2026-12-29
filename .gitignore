@@ -24,3 +24,8 @@
 !/tests/smoke.py
 !/LICENSE
 !/LICENSE.md
+
+# README demonstration built from synthetic fixtures.
+!/tennis-demo.gif
+!/tennis-demo.mp4
+!/render-tennis-demo.py
