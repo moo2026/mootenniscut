@@ -36,8 +36,11 @@ def f(size):
 
 W,H=960,540
 FPS=15
-BG="#182521"; PANEL="#21352D"; PAPER="#F4F2E9"; MUTED="#A6B7AD"
-LIME="#D9F65D"; BLUE="#80B6E9"; INACTIVE="#52665D"; COURT="#527565"; LINE="#D0E0D2"
+# US Open-inspired palette: ink navy, court blue and sparing tennis-ball yellow.
+# No event branding or official affiliation.
+BG="#071A36"; PANEL="#10294B"; PAPER="#F4F7FC"; MUTED="#B3C6E1"
+LIME="#D8F343"; BLUE="#89B8F7"; INACTIVE="#405779"; COURT="#1762B3"; LINE="#F5F9FF"
+KEEP="#245BA2"; SURROUND="#163C59"; TRAIL="#A9D99C"
 def frame(n):
     t=n/FPS
     stage=0 if t<3.4 else (1 if t<6.8 else 2)
@@ -47,7 +50,7 @@ def frame(n):
         d.text((x,y),s,font=f(size),fill=color,anchor=anchor)
     def rect(z,col):
         d.rectangle(z,fill=col)
-    txt(42,32,"mootenniscut",34,LIME)
+    txt(42,32,"mootenniscut",34,PAPER)
     txt(920,40,"SYNTHETIC WORKFLOW / 0"+str(stage+1),15,MUTED, "rt")
     headings = ["01   逐分标记，保留完整回合", "02   剪掉不保留的片段", "03   输出三类可继续手剪的时间线"]
     subheads = ["人工确认哪些回合值得保留，不猜测未知胜者。", "根据相同回合记录生成 XML，保留原片帧位置。", "实际示例生成 FCPXML；不代表已在 Final Cut Pro 中导入。"]
@@ -55,7 +58,7 @@ def frame(n):
     txt(44,135,subheads[stage],17,MUTED)
     if stage<2:
         # Schematic tennis court: doubles lines, net, and moving ball only.
-        rect((42,170,576,388),PANEL)
+        rect((42,170,576,388),SURROUND)
         x0,y0,x1,y1=115,190,500,365
         rect((x0,y0,x1,y1),COURT)
         d.rectangle((x0,y0,x1,y1),outline=LINE,width=2)
@@ -71,7 +74,7 @@ def frame(n):
         for i in range(6):
             q=(p-i*0.012)%1
             qx=133+(482-133)*(1-abs(2*q-1)); qy=cy+58*math.sin(2*math.pi*q)
-            d.ellipse((qx-2,qy-2,qx+2,qy+2),fill="#A8BB72")
+            d.ellipse((qx-2,qy-2,qx+2,qy+2),fill=TRAIL)
         d.ellipse((bx-6,by-6,bx+6,by+6),fill=LIME)
         for x,y,c in [(144,220,BLUE),(184,337,BLUE),(430,229,PAPER),(472,330,PAPER)]:
             d.ellipse((x-9,y-9,x+9,y+9),fill=c,outline=BG,width=2)
@@ -97,8 +100,9 @@ def frame(n):
             left=offset if stage==1 else part["in"]; offset+=length
             x=x0+round((x1-x0)*left/duration)
             xx=x0+round((x1-x0)*(left+length)/duration)
-            rect((x+1,y0+1,xx-2,y0+52),LIME if r["keep"] else INACTIVE)
-            txt((x+xx)//2,y0+26,r["id"],18,BG if r["keep"] else PAPER,"mm")
+            rect((x+1,y0+1,xx-2,y0+52),KEEP if r["keep"] else INACTIVE)
+            if r["keep"]: rect((x+1,y0+1,xx-2,y0+4),LIME)
+            txt((x+xx)//2,y0+26,r["id"],18,PAPER,"mm")
         p=((t if stage==0 else t-3.4)/3.4)
         play=x0+int((x1-x0)*p)
         d.rectangle((play-1,y0-4,play+1,y0+57),fill=PAPER)
@@ -114,8 +118,9 @@ def frame(n):
             txt(61,y+48,mode+".fcpxml",14,MUTED)
             for j,clip in enumerate(clip_lists[mode]):
                 a=320+j*205
-                rect((a,y+18,a+195,y+64),LIME if mode!="player" else BLUE)
-                txt(a+97,y+41,clip,19,BG,"mm")
+                rect((a,y+18,a+195,y+64),KEEP)
+                if mode=="player": rect((a,y+18,a+4,y+64),LIME)
+                txt(a+97,y+41,clip,19,PAPER,"mm")
             txt(895,y+32,str(len(clip_lists[mode]))+" 段",24,PAPER,"rt")
         txt(42,499,"已按测试样本核验输出：2 / 2 / 1 段",15,MUTED)
     for i in range(3):
