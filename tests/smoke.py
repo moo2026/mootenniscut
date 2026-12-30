@@ -58,6 +58,27 @@ def smoke(out,dtd,overlay):
         size=640*360
         expect(len(raw)==90*size and max(raw[:size])<10 and max(raw[40*size:41*size])>160
                and max(raw[-size:])<10,'Invalid alpha or duration')
+        store = out/'library'
+        store.mkdir()
+        def batch(plan, name):
+            dest = out/(name+'.fcpxml')
+            result = json.loads(run('overlay.py',plan,dest,'--library',store))
+            if dtd:
+                sp.run(['xmllint','--nonet','--noout','--dtdvalid',dtd.resolve().as_uri(),dest],check=True)
+            return result
+        sample = root/'examples'/'overlay.json'
+        first = batch(sample,'one')
+        expect(first['rendered']==3 and first['media_bytes']<target.stat().st_size,first)
+        second = batch(sample,'two')
+        expect(second['rendered']==0 and second['reused']==3,second)
+        change = json.loads(sample.read_text(encoding='utf-8'))
+        change['shots'][0]['points'][1][1] += .01
+        copy = out/'change.json'
+        copy.write_text(json.dumps(change),encoding='utf-8')
+        third = batch(copy,'edit')
+        expect(third['rendered']==1 and third['reused']==2,third)
+        expect(len(list(store.glob('[a-f0-9]*.mov')))==4,'Duplicate renders')
+        print('Single file vs reusable media, bytes:',target.stat().st_size, first['media_bytes'])
     print('OK: media, scan, cut, compare, speed, black and audio checks',
           '+ DTD' if dtd else '', '+ overlay' if overlay else '')
 
