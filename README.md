@@ -49,6 +49,10 @@ python3 -B tests/smoke.py "$WORK/tennis-demo" --overlay
 
 [输入字段与完整命令](references/tools.md) · [选球和跟随](references/editorial.md) · [转播和验收](references/finish.md)
 
+## 减少透明图层占用
+
+使用 [片段库模式](references/tools.md#透明素材复用) 时，球速数字和轨迹分别保存为局部透明 MOV，位置和时序由独立 FCPXML 记录。新版本复用未变化的片段。片段库属于长期项目媒体。使用现有手剪时间线前先在副本核对对齐情况，原有全画幅输出方式仍可用。
+
 ## 数据与隐私
 
 脚本在本机处理媒体。请将比赛视频、真实名单、回合清单和成片放在仓库外。生成的 FCPXML 含原片的本地路径，手剪报告包含媒体名和片段名，分享前请检查。仓库内只附虚构的回合与球路数据。

@@ -17,10 +17,12 @@
 !/scripts/compare.py
 !/scripts/estimate_serve.py
 !/scripts/overlay.py
+!/scripts/overlay_store.py
 !/scripts/scan.py
 !/scripts/check_video.py
 !/tests/
 !/tests/test_editor.py
+!/tests/test_overlay_store.py
 !/tests/smoke.py
 !/LICENSE
 !/LICENSE.md
