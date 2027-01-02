@@ -3,6 +3,7 @@ import json
 import os
 import random
 import sys
+import tempfile
 import unittest
 from fractions import Fraction
 from pathlib import Path
@@ -12,6 +13,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'scripts'))
 import render
+import timeline
 import frame_stats
 import edit
 
@@ -54,8 +56,17 @@ class Direct(unittest.TestCase):
         info=dict(width=640,height=360,fps='60000/1001',frames=480,pix_fmt='yuv420p',
                   fields='progressive',color_range='tv',audio_start='0.1',video_start='0')
         _,fps,w,h,shots,_=render.cuts(self.plan,ROOT)
-        with patch.object(render,'probe',return_value=info), self.assertRaises(ValueError):
+        with patch.object(timeline,'probe',return_value=info), self.assertRaises(ValueError):
             render.verify_inputs(shots,fps,w,h)
+
+    def test_interruption_leaves_no_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)/'cut.mp4'
+            with patch.object(render, 'verify_inputs'), patch.object(render, 'mix'), \
+                 patch.object(render.sp, 'Popen'), patch.object(render, 'picture', side_effect=KeyboardInterrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    render.render(ROOT/'examples/match.json', target)
+            self.assertEqual(list(target.parent.iterdir()), [])
 
     def test_camera_and_clock(self):
         frame=np.arange(96*54*3//2,dtype='uint8')

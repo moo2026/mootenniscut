@@ -14,7 +14,8 @@ def expect(condition, message):
         raise RuntimeError(message)
 
 def run(script,*args,code=0):
-    proc = sp.run([sys.executable,'-B',root/'scripts'/script,*args],capture_output=True,text=True)
+    path = root/script if script=='mootenniscut.py' else root/'scripts'/script
+    proc = sp.run([sys.executable,'-B',path,*args],capture_output=True,text=True)
     expect(proc.returncode==code,f'{script}: {proc.stdout} {proc.stderr}')
     return proc.stdout
 
@@ -38,9 +39,9 @@ def smoke(out,dtd,overlay,direct):
         else:
             expect(not data['flags'],data)
     expect(json.loads(run('scan.py',out/'court.mov','--threshold','0.1'))['review_windows'],'Missing motion')
-    for mode,count in [('full',2),('highlights',2),('player',1)]:
+    for mode,count in [('full',2),('highlights',2),('featured',2),('player',1)]:
         target = out/(mode+'.fcpxml')
-        opts = ['--player','Blue'] if mode=='player' else []
+        opts = ['--player','Blue'] if mode in ('featured','player') else []
         run('edit.py',plan,target,'--mode',mode,*opts)
         expect(len(ET.parse(target).findall('.//asset-clip'))==count,mode)
         if dtd:
@@ -88,13 +89,34 @@ def smoke(out,dtd,overlay,direct):
             dest=out/(mode+'.mp4')
             opts=['--player','Blue'] if mode in ('player','featured') else []
             result=json.loads(run('render.py',cut,dest,'--mode',mode,*opts))
+            expected=json.loads(run('mootenniscut.py','plan',cut,'--probe','--mode',mode,*opts))
+            expect(expected['media_checked'] and all(result[k]==expected[k]
+                   for k in ('frames','chapters','cuts','mode','player','fps')), expected)
             expect(result['frames']==n and not result['flags'],result)
             if n==342:
                 expect(result['chapters'][1]==[171,'Tiebreak'],result)
         run('render.py',cut,out/'full.mp4',code=2)
+        empty=json.loads(run('plan.py',cut,'--mode','player','--player','Green',code=1))
+        expect(empty['selected_rallies']==0, empty)
+        review=out/'review.mp4'
+        report=json.loads(run('mootenniscut.py','review',cut,review))
+        expect(report['review'] and report['frames']==342 and not report['flags'], report)
+        # Compare the decoded ID region just before and after the midpoint with stable references.
+        crop=sp.check_output(['ffmpeg','-v','error','-i',review,'-vf',
+            'crop=36:18:14:326,format=gray','-f','rawvideo','-'])
+        size=36*18
+        def distance(a,b):
+            return sum(abs(i-j) for i,j in zip(crop[a*size:(a+1)*size],crop[b*size:(b+1)*size]))
+        expect(distance(170,10)<distance(170,300) and distance(171,300)<distance(171,10),
+               'Wrong rally ID at chapter boundary')
+        bad=out/'invalid.json'
+        bad.write_text('{"keep":true,"keep":false}')
+        run('render.py',bad,out/'invalid.mp4',code=2)
+        expect(not (out/'invalid.mp4').exists(), 'Invalid plan left an output')
         if overlay:
             data['rallies']=data['rallies'][2:]
             data['rallies'][0]['parts'][0]['out']=360
+            cut=out/'layer.json'
             cut.write_text(json.dumps(data),encoding='utf-8')
             final=out/'layered.mp4'
             result=json.loads(run('render.py',cut,final,'--layer',out/'overlay.mov'))
