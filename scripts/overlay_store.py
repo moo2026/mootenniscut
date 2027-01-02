@@ -10,7 +10,7 @@ from pathlib import Path
 
 import PIL
 import overlay
-from edit import require, timecode
+from timeline import require, timecode
 
 
 def digest(path):

@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import subprocess as sp
 from fractions import Fraction
-from edit import probe
+from timeline import probe
 from frame_stats import motion as motion_sum
 
 def windows(path, gap=4, pad=3, threshold=2.0):

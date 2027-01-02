@@ -4,11 +4,12 @@ import ctypes as ct
 import json
 import math
 import subprocess as sp
+import tempfile
 from fractions import Fraction
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
-from edit import require, integer
+from timeline import integer, publish_new, read_plan, require
 
 def segments(plan):
     # Never interpolate over lost detections or connect separate strokes.
@@ -165,12 +166,14 @@ def _reference(commands, size, x0, y0, scale, core, rim):
                 if dist < r+.5:
                     core[k] = max(core[k],round(alpha*.895*min(1.,r+.5-dist)))
 
-def paint(pic, commands):
+def paint(pic, commands, background=None):
     """Rasterize a union of subpixel capsules once per layer, avoiding bright knots."""
     if not commands:
         return
     scale = pic.height / 2280
     pad = math.ceil(max(c[4] for c in commands)*WIDTH_SCALE/2 + 3.2*scale + 1)
+    if background is not None:
+        pad += max(5, math.ceil(pic.height/60))
     x0 = max(0, int(min(min(c[0],c[2]) for c in commands))-pad)
     y0 = max(0, int(min(min(c[1],c[3]) for c in commands))-pad)
     x1 = min(pic.width, int(max(max(c[0],c[2]) for c in commands))+pad+1)
@@ -186,12 +189,18 @@ def paint(pic, commands):
         buf = ct.c_ubyte*len(core)
         require(_raster(values,len(commands),x0,y0,*size,scale,WIDTH_SCALE,
                         buf.from_buffer(core),buf.from_buffer(rim)), 'Invalid mask parameters')
+    if background is not None:
+        from adaptive_trail import layers
+        tile = layers(background.crop((x0,y0,x1,y1)), Image.frombytes('L',size,bytes(core)),
+                      Image.frombytes('L',size,bytes(rim)),pic.height)
+        pic.alpha_composite(tile,dest=(x0,y0))
+        return
     for color,mask in ((RIM,rim),(FILL,core)):
         layer = Image.new('RGBA',size,color)
         layer.putalpha(Image.frombytes('L',size,bytes(mask)))
         pic.alpha_composite(layer,dest=(x0,y0))
 
-def frames(plan, prepared=None):
+def frames(plan, prepared=None, background=None):
     lines = validate(plan) if prepared is None else prepared
     w,h,n = plan['width'],plan['height'],plan['frames']
     rate = Fraction(plan['fps'])
@@ -200,9 +209,12 @@ def frames(plan, prepared=None):
         a,b,k = speed['in'],speed['out'],speed['kmh']
         font = ImageFont.load_default(size=max(16,round(h*.055)))
         small = ImageFont.load_default(size=max(10,round(h*.023)))
+    if background is not None:
+        from adaptive_trail import background_frames
+        source = background_frames(plan,background)
     for i,commands in enumerate(trail_frames(plan,lines)):
         pic = Image.new('RGBA',(w,h))
-        paint(pic,commands)
+        paint(pic,commands,next(source) if background is not None else None)
         draw = ImageDraw.Draw(pic)
         if speed is not None and a<=i<b:
             alpha = round(255*min(1,(i-a+1)/(.2*float(rate)),(b-i)/(.35*float(rate))))
@@ -212,9 +224,15 @@ def frames(plan, prepared=None):
             draw.text((w*.05,h*.13),'EST. km/h',font=small,**style)
         yield pic
 
-def render(plan,path):
-    require(path.suffix.lower()=='.mov' and not path.exists(), 'Use a new .mov path')
-    encode(frames(plan),plan['fps'],path)
+    if background is not None:
+        next(source,None)
+
+def render(plan,path,background=None):
+    require(path.suffix.lower()=='.mov' and not path.exists() and not path.is_symlink(), 'Use a new .mov path')
+    with tempfile.TemporaryDirectory(dir=path.parent, prefix='.overlay-') as name:
+        staged = Path(name)/'layer.mov'
+        encode(frames(plan, background=background), plan['fps'], staged)
+        publish_new(staged, path)
 
 def encode(stream, fps, path):
     first = next(stream)
@@ -226,26 +244,29 @@ def encode(stream, fps, path):
         for pic in stream:
             proc.stdin.write(pic.tobytes())
         proc.stdin.close()
-        require(proc.wait()==0, 'Overlay encode failed. Inspect partial output before retry')
+        require(proc.wait()==0, 'Overlay encode failed')
 
 if __name__=='__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('plan',type=Path)
     parser.add_argument('output',type=Path,nargs='?')
+    parser.add_argument('--background',type=Path,help='Clean, graded, frame-aligned video for automatic local trail contrast')
     parser.add_argument('--audit',action='store_true',help='Review same-shot missing samples and opacity drops without encoding')
     parser.add_argument('--library',type=Path,help='Reuse cropped pieces from an existing project directory and output .fcpxml')
     parser.add_argument('--raster-lib',type=Path,help='Trusted local trail_mask_v1 library')
     args = parser.parse_args()
     try:
+        if args.background and (args.audit or args.library):
+            parser.error('Use --background only when rendering a full overlay')
         use_raster(args.raster_lib)
-        plan = json.loads(args.plan.read_text(encoding='utf-8'))
+        plan = read_plan(args.plan)
         if args.audit:
             require(args.output is None and args.library is None, 'Audit takes only the input plan')
             print(json.dumps(trail_report(plan)))
         elif args.output is None:
             parser.error('Provide an output or use --audit')
         elif args.library is None:
-            render(plan, args.output)
+            render(plan, args.output,args.background)
         else:
             import overlay_store
             overlay_store.overlay.use_raster(args.raster_lib)

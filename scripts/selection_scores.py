@@ -1,4 +1,5 @@
 """Rank takes and measure leave-one-match-out errors. Never edit a cut list."""
+import argparse
 import json
 import math
 import sys
@@ -8,6 +9,18 @@ from sklearn.ensemble import ExtraTreesClassifier, RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
+
+
+def metrics(counts):
+    """Compare on the same labelled takes. Missing denominators stay unknown."""
+    kept = counts.get("correct_keep", 0) + counts.get("false_drop", 0)
+    dropped = counts.get("correct_drop", 0) + counts.get("false_keep", 0)
+    n = kept + dropped
+    correct = counts.get("correct_keep", 0) + counts.get("correct_drop", 0)
+    return dict(labelled=n, kept=kept, dropped=dropped, accuracy=correct/n if n else None,
+                keep_all_accuracy=kept/n if n else None,
+                keep_recall=counts.get("correct_keep", 0)/kept if kept else None,
+                drop_recall=counts.get("correct_drop", 0)/dropped if dropped else None)
 
 
 def score(rows):
@@ -70,8 +83,14 @@ def score(rows):
             folds[match] = dict(counts)
             total.update(counts)
     return dict(labelled=len(labelled), unlabelled=len(pending), totals=dict(total),
-                by_match=folds, scores=records)
+                by_match=folds, scores=records, metrics=metrics(total),
+                metrics_by_match={k: metrics(v) for k,v in folds.items()})
 
 
 if __name__ == "__main__":
-    print(json.dumps(score(json.load(sys.stdin)), ensure_ascii=False, indent=2))
+    parser = argparse.ArgumentParser(description=__doc__, epilog="Read a JSON array from standard input.")
+    parser.parse_args()
+    try:
+        print(json.dumps(score(json.load(sys.stdin)), ensure_ascii=False, indent=2))
+    except (KeyError, ValueError, TypeError) as exc:
+        parser.error(str(exc))
