@@ -35,9 +35,12 @@ git clone https://github.com/moo2026/mootenniscut.git "${CODEX_HOME:-$HOME/.code
 
 ```sh
 : "${WORK:?请先设置独立工作目录 WORK}"
-python3 -B -m unittest discover -s tests
+python3 -B -m unittest discover -s tests -p 'test_editor.py'
+python3 -B -m unittest discover -s tests -p 'test_overlay_store.py'
 python3 -B scripts/edit.py examples/match.json "$WORK/demo.fcpxml" --offline
 ```
+
+可选功能包括[按场回测与个人高光](references/editorial.md)、[球馆声音](references/court-audio.md)、[运动保护降噪](references/denoise.md)和[原生球迹复核](references/native.md)。安装 NumPy、SciPy、OpenCV 和 scikit-learn 后可运行 `python3 -B -m unittest discover -s tests`。C++ 球位测试需另按原生球迹说明编译执行。
 
 有 FFmpeg 和 ffprobe 时可生成配套的合成原片并测试完整命令流程，输出目录必须尚不存在。加 --overlay 时另需 Pillow 10.1+ 和 prores_ks 编码器。加 --dtd 并传入本机 FCPXML 1.13 DTD 文件可测试 XML 结构，需 xmllint。
 
