@@ -58,3 +58,7 @@
 !/tests/test_motion_color.py
 !/tests/test_selection_scores.py
 !/tests/test_tennis_denoise.py
+!/scripts/frame_stats.py
+!/scripts/render.py
+!/tests/test_render.py
+!/scripts/trail_mask.cpp

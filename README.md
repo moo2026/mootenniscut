@@ -1,10 +1,21 @@
 # mootenniscut · 网球比赛剪辑
 
-把一场单打或双打整理成可手剪的 Final Cut Pro 时间线。用同一份回合记录挑精彩球、做个人得分集锦，再把手剪前后的变化定位到原片帧。
+根据同一份回合清单直接导出 MP4 正片、精彩集锦、个人高光和个人得分集锦。无需安装 Final Cut Pro。需要继续手剪时，可另交 FCPXML 工程并对照修改前后的剪点。
 
 适合固定机位比赛录像。核心是按整分做判断，保留发球准备、最后一拍和场上反应。附带的本地工具处理候选窗口、时间线、手剪差异、估速、透明球迹和成片检测。球员选择、击球坐标、得分和取舍需要结合录像确认。没有捆绑视觉模型，也不要求上传视频。
 
-## 10 秒看懂剪辑流程
+## 直接出片
+
+准备 Python 3.10+、FFmpeg、ffprobe、NumPy 和 OpenCV。按[输入说明](references/tools.md#共用回合清单)建立项目自己的 match.json，使用已校正的同规格恒定帧率 SDR 素材。在技能目录运行，WORK 指向项目工作目录。
+
+```sh
+python3 -B scripts/render.py "$WORK/match.json" "$WORK/full.mp4"
+python3 -B scripts/render.py "$WORK/match.json" "$WORK/actions.mp4" --mode featured --player Blue
+```
+
+[直出工具](references/tools.md#直接导出-mp4)支持跨卷、运镜关键帧、声画交叉渐变、章节和全长透明图层，完成后自动解码检查。需事先核实回合、人物、球位和过渡余量。需要球迹时可用 [C++ 加速绘制](references/native.md#球迹绘制与性能复测)。特殊投影、去噪和估速按所需模块处理。
+
+## 可选的手剪交接演示
 
 <p align="center">
   <img src="tennis-demo.gif" width="100%" alt="合成样例：三个回合的原片时间线，保留 P01、P03，跳过 P02，再输出正片、精彩球及个人得分三个 FCPXML。" />
@@ -25,7 +36,7 @@ git clone https://github.com/moo2026/mootenniscut.git "${CODEX_HOME:-$HOME/.code
 
 在新会话里试试以下两种用法。
 
-> 用 $mootenniscut 剪这场双打。先给我能继续手剪的正片。去掉等球和捡球，保留整分，接发准备和搭档反应尽量完整。另挑个人得分候选，结果看不清的先留空。
+> 用 $mootenniscut 剪这场双打。直接出 MP4 正片。去掉等球和捡球，保留整分，接发准备和搭档反应尽量完整。另挑个人得分候选，结果看不清的先留空。
 
 > 用 $mootenniscut 对比我手剪前后的两个工程，找出提前入点和延长出点的例子。只复盘，不改文件。
 
@@ -42,13 +53,13 @@ python3 -B scripts/edit.py examples/match.json "$WORK/demo.fcpxml" --offline
 
 可选功能包括[按场回测与个人高光](references/editorial.md)、[球馆声音](references/court-audio.md)、[运动保护降噪](references/denoise.md)和[原生球迹复核](references/native.md)。安装 NumPy、SciPy、OpenCV 和 scikit-learn 后可运行 `python3 -B -m unittest discover -s tests`。C++ 球位测试需另按原生球迹说明编译执行。
 
-有 FFmpeg 和 ffprobe 时可生成配套的合成原片并测试完整命令流程，输出目录必须尚不存在。加 --overlay 时另需 Pillow 10.1+ 和 prores_ks 编码器。加 --dtd 并传入本机 FCPXML 1.13 DTD 文件可测试 XML 结构，需 xmllint。
+用 FFmpeg 和 ffprobe 生成合成原片，输出目录必须尚不存在。加 --direct 需安装 NumPy 和 OpenCV。加 --overlay 时另需 Pillow 10.1+ 和 prores_ks 编码器。加 --dtd 并传入本机 FCPXML 1.13 DTD 文件可测试 XML 结构，需 xmllint。
 
 ```sh
-python3 -B tests/smoke.py "$WORK/tennis-demo" --overlay
+python3 -B tests/smoke.py "$WORK/tennis-demo" --direct --overlay
 ```
 
-生成的 court.mov 只有测试图与测试音。full.fcpxml 和 highlights.fcpxml 各包含 2 段，player.fcpxml 只包含 1 段。测试另生成一条含 30 帧下半屏黑块及静音的故障样本。实际导入、运镜播放和最终导出需要在装有 Final Cut Pro 的 Mac 上另行验证。
+生成的 court.mov 只有测试图与测试音。full.fcpxml 和 highlights.fcpxml 各包含 2 段，player.fcpxml 只包含 1 段。测试另生成一条含 30 帧下半屏黑块及静音的故障样本。--direct 实测四种 MP4 的取舍、叠化、章节与全片解码，配合 --overlay 还会检查透明层合成。仅 FCP 工程导入和软件内播放需要在装有 Final Cut Pro 的 Mac 上另行验证。
 
 [输入字段与完整命令](references/tools.md) · [选球和跟随](references/editorial.md) · [转播和验收](references/finish.md)
 
