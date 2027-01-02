@@ -6,6 +6,7 @@ import re
 import subprocess as sp
 from fractions import Fraction
 from pathlib import Path
+from frame_stats import dark as is_dark
 
 def check(path, fps, frames, width, height, fade=0):
     path = str(Path(path).resolve(strict=True))
@@ -32,8 +33,7 @@ def check(path, fps, frames, width, height, fade=0):
             if len(block)!=size:
                 raise ValueError('Truncated video frame')
             if fade<=n<frames-fade:
-                halves = (block[:size//2],block[size//2:])
-                if min(map(sum,halves)) < size*12 or sum(block)<size*32:
+                if is_dark(block):
                     if dark and dark[-1][1]==n:
                         dark[-1][1]+=1
                     else:

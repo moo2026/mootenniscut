@@ -1,5 +1,6 @@
 """Render a silent, transparent ProRes 4444 overlay from reviewed output-frame coordinates."""
 import argparse
+import ctypes as ct
 import json
 import math
 import subprocess as sp
@@ -123,19 +124,21 @@ def trail_report(plan):
     return dict(gaps=gaps, single_frame_gaps=sum(b-a==1 for _,a,b in gaps),
                 max_peak_drop=peak_drop, review_drop_frames=jumps)
 
-def paint(pic, commands):
-    """Rasterize a union of subpixel capsules once per layer, avoiding bright knots."""
-    if not commands:
+_raster = None
+
+def use_raster(path):
+    """Only load an explicitly selected, locally built library."""
+    global _raster
+    if path is None:
+        _raster = None
         return
-    scale = pic.height / 2280
-    pad = math.ceil(max(c[4] for c in commands)*WIDTH_SCALE/2 + 3.2*scale + 1)
-    x0 = max(0, int(min(min(c[0],c[2]) for c in commands))-pad)
-    y0 = max(0, int(min(min(c[1],c[3]) for c in commands))-pad)
-    x1 = min(pic.width, int(max(max(c[0],c[2]) for c in commands))+pad+1)
-    y1 = min(pic.height, int(max(max(c[1],c[3]) for c in commands))+pad+1)
-    size = (x1-x0,y1-y0)
-    core = bytearray(size[0]*size[1])
-    rim = bytearray(len(core))
+    fn = ct.CDLL(str(Path(path).resolve(strict=True))).trail_mask_v1
+    fn.argtypes = [ct.POINTER(ct.c_double)] + [ct.c_int]*5 + [ct.c_double]*2 + [ct.c_void_p]*2
+    fn.restype = ct.c_int
+    _raster = fn
+
+def _reference(commands, size, x0, y0, scale, core, rim):
+    x1,y1 = x0+size[0],y0+size[1]
     softness = max(1., 3.4*scale)
     for x,y,x2,y2,width,op in commands:
         dx,dy = x2-x,y2-y
@@ -161,6 +164,28 @@ def paint(pic, commands):
                 rim[k] = max(rim[k],round(alpha*.225*edge))
                 if dist < r+.5:
                     core[k] = max(core[k],round(alpha*.895*min(1.,r+.5-dist)))
+
+def paint(pic, commands):
+    """Rasterize a union of subpixel capsules once per layer, avoiding bright knots."""
+    if not commands:
+        return
+    scale = pic.height / 2280
+    pad = math.ceil(max(c[4] for c in commands)*WIDTH_SCALE/2 + 3.2*scale + 1)
+    x0 = max(0, int(min(min(c[0],c[2]) for c in commands))-pad)
+    y0 = max(0, int(min(min(c[1],c[3]) for c in commands))-pad)
+    x1 = min(pic.width, int(max(max(c[0],c[2]) for c in commands))+pad+1)
+    y1 = min(pic.height, int(max(max(c[1],c[3]) for c in commands))+pad+1)
+    size = (x1-x0,y1-y0)
+    core = bytearray(size[0]*size[1])
+    rim = bytearray(len(core))
+    if _raster is None:
+        _reference(commands,size,x0,y0,scale,core,rim)
+    else:
+        require(all(len(c)==6 for c in commands),'Expected six values per trail capsule')
+        values = (ct.c_double*(6*len(commands)))(*(v for c in commands for v in c))
+        buf = ct.c_ubyte*len(core)
+        require(_raster(values,len(commands),x0,y0,*size,scale,WIDTH_SCALE,
+                        buf.from_buffer(core),buf.from_buffer(rim)), 'Invalid mask parameters')
     for color,mask in ((RIM,rim),(FILL,core)):
         layer = Image.new('RGBA',size,color)
         layer.putalpha(Image.frombytes('L',size,bytes(mask)))
@@ -209,8 +234,10 @@ if __name__=='__main__':
     parser.add_argument('output',type=Path,nargs='?')
     parser.add_argument('--audit',action='store_true',help='Review same-shot missing samples and opacity drops without encoding')
     parser.add_argument('--library',type=Path,help='Reuse cropped pieces from an existing project directory and output .fcpxml')
+    parser.add_argument('--raster-lib',type=Path,help='Trusted local trail_mask_v1 library')
     args = parser.parse_args()
     try:
+        use_raster(args.raster_lib)
         plan = json.loads(args.plan.read_text(encoding='utf-8'))
         if args.audit:
             require(args.output is None and args.library is None, 'Audit takes only the input plan')
@@ -220,7 +247,9 @@ if __name__=='__main__':
         elif args.library is None:
             render(plan, args.output)
         else:
+            import overlay_store
+            overlay_store.overlay.use_raster(args.raster_lib)
             from overlay_store import publish
             print(json.dumps(publish(plan,args.output,args.library),indent=2))
-    except (OSError,ValueError,TypeError,KeyError,ZeroDivisionError,sp.CalledProcessError) as err:
+    except (OSError,AttributeError,ValueError,TypeError,KeyError,ZeroDivisionError,sp.CalledProcessError) as err:
         parser.error(str(err))

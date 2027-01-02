@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess as sp
 from fractions import Fraction
 from edit import probe
+from frame_stats import motion as motion_sum
 
 def windows(path, gap=4, pad=3, threshold=2.0):
     meta = probe(path)
@@ -22,7 +23,7 @@ def windows(path, gap=4, pad=3, threshold=2.0):
             if len(data)!=size:
                 raise ValueError('Partial frame')
             if previous is not None:
-                motion = sum(abs(x-y) for x,y in zip(data,previous))/size
+                motion = motion_sum(data,previous)/size
                 if motion>=threshold:
                     if not ranges or i-ranges[-1][1] > gap*fps:
                         ranges.append([i-step,i])
