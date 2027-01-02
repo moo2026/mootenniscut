@@ -18,7 +18,7 @@ def run(script,*args,code=0):
     expect(proc.returncode==code,f'{script}: {proc.stdout} {proc.stderr}')
     return proc.stdout
 
-def smoke(out,dtd,overlay):
+def smoke(out,dtd,overlay,direct):
     out.mkdir(exist_ok=False)
     plan = out/'match.json'
     shutil.copyfile(root/'examples'/'match.json',plan)
@@ -79,6 +79,40 @@ def smoke(out,dtd,overlay):
         expect(third['rendered']==1 and third['reused']==2,third)
         expect(len(list(store.glob('[a-f0-9]*.mov')))==4,'Duplicate renders')
         print('Single file vs reusable media, bytes:',target.stat().st_size, first['media_bytes'])
+    if direct:
+        data=json.loads(plan.read_text(encoding='utf-8'))
+        data['rallies'][-1]['dissolve_from']={'P01':18}
+        cut=out/'direct.json'
+        cut.write_text(json.dumps(data),encoding='utf-8')
+        for mode,n in [('full',342),('highlights',342),('featured',342),('player',180)]:
+            dest=out/(mode+'.mp4')
+            opts=['--player','Blue'] if mode in ('player','featured') else []
+            result=json.loads(run('render.py',cut,dest,'--mode',mode,*opts))
+            expect(result['frames']==n and not result['flags'],result)
+            if n==342:
+                expect(result['chapters'][1]==[171,'Tiebreak'],result)
+        run('render.py',cut,out/'full.mp4',code=2)
+        if overlay:
+            data['rallies']=data['rallies'][2:]
+            data['rallies'][0]['parts'][0]['out']=360
+            cut.write_text(json.dumps(data),encoding='utf-8')
+            final=out/'layered.mp4'
+            result=json.loads(run('render.py',cut,final,'--layer',out/'overlay.mov'))
+            expect(result['frames']==90 and not result['flags'],result)
+            def pixels(path,start):
+                return sp.check_output(['ffmpeg','-v','error','-i',path,'-vf',
+                    f'trim=start_frame={start}:end_frame={start+90},setpts=PTS-STARTPTS,format=gray',
+                    '-f','rawvideo','-'])
+            raw=pixels(out/'court.mov',270)
+            enc=pixels(final,0)
+            expect(len(raw)==len(enc)==640*360*90,'Overlay timing')
+            def region(buf,t):
+                off=640*360*t
+                return [buf[off+640*y+x] for y in range(16,64) for x in range(25,120)]
+            def delta(t):
+                return sum(abs(x-y) for x,y in zip(region(raw,t),region(enc,t)))
+            expect(delta(40)>delta(0)+2000 and delta(40)>delta(89)+2000,'Speed layer missing')
+        print('OK: direct MP4, selections, transitions, chapters and no overwrite')
     print('OK: media, scan, cut, compare, speed, black and audio checks',
           '+ DTD' if dtd else '', '+ overlay' if overlay else '')
 
@@ -87,5 +121,6 @@ if __name__=='__main__':
     parser.add_argument('new_directory',type=Path)
     parser.add_argument('--dtd',type=Path)
     parser.add_argument('--overlay',action='store_true')
+    parser.add_argument('--direct',action='store_true')
     args=parser.parse_args()
-    smoke(args.new_directory.resolve(),args.dtd,args.overlay)
+    smoke(args.new_directory.resolve(),args.dtd,args.overlay,args.direct)
