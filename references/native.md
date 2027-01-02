@@ -7,7 +7,7 @@
 先分开计时解码、逐帧处理、编码、磁盘读写和验收。在同一分辨率、帧率和输入上重复计时，给出中位数。核对输出像素、触拍帧、轨迹缺口、音画同步和峰值后再启用优化。局部加速比不能当成整片加速比。
 
 - 像素计算优先使用已验证的原生实现。找球、运动色差、射线测速、击球转向与短闪各有 C++ 内核，需分别编译调用。启用 OpenCV 时，scan 和 check_video 用 C++ 归约灰度数据，未安装时保留相同判定的 Python 路径。render 使用 OpenCV 做等比变换与混合，FFmpeg 管编解码。
-- 五帧降噪主要用 OpenCV 与 NumPy，音频频谱用 SciPy，选片评分用 scikit-learn。Python 编排、检查与记录。现有原生库能完成的工作先量耗时，再决定是否重写。项目自定义渲染器与这些单项工具需显式集成。
+- 五帧降噪保留 OpenCV 配准，可用 C++ 融合逐像素计算。环境音用 SciPy 判断稳定噪声，macOS 可用 C++ 和 Accelerate 加速频谱处理。选片评分用 scikit-learn。Python 编排、检查与记录。现有原生库能完成的工作先量耗时，再决定是否重写。项目自定义渲染器与这些单项工具需显式集成。
 - 生成透明球迹时优先在可信的项目构建目录编译以下 C++17 绘制内核。WORK 为已核实的工作目录，build 为新建的空目录。macOS 用 `-dynamiclib` 与 .dylib，Linux 用 `-shared -fPIC` 与 .so。将 TMPDIR 和编译缓存定向到项目盘。
 
 ```sh
@@ -69,3 +69,20 @@ python3 -B tests/test_motion_color.py "$build/motion_color.dylib"
 ## 估速
 
 native.estimate(config) 接受 serve-rays.md 中同一份逐球输入。原始标定、站高、触拍、落点和阻力不变。只有实际触拍与第一次反弹有独立画面证据才送入模型。离拍至落地最多 256 个样本，超限回到原脚本。对候选帧和空间误差做敏感性检查，不能为通过校验挑选起止帧。与 check_serve_rays.check 逐球对照模型值、距离、高度、方位误差、敏感性上下界、flags 以及显示取整。原脚本继续负责完整校验和站高报告。数值相同不代表命中了真正的触拍或落地。遇到触网、遮挡、标定变动或结论冲突时不显示。
+
+## 声画降噪加速
+
+[编译脚本](../scripts/denoise-build.sh)从[同一份 C++17 源码](../scripts/denoise.cpp)构建本机动态库。macOS 需 Xcode 命令行工具，使用系统 Accelerate 和并行队列。Linux 需 C++17 编译器，提供单线程视频计算，音频使用 SciPy。速度按本机复测决定。Python 依赖保持不变，画面用 NumPy 和 OpenCV，声音用 NumPy 和 SciPy，下面的联合测试需要三者。
+
+在技能根目录执行。WORK 指向已核对的可信项目缓存目录，以下命令新建独立构建目录。仅加载本机从已核对源码编译的库，路径由操作者指定，不能来自赛事清单。更新内核或换机器后，在新目录重建并重启调用进程。
+
+```sh
+build=$(mktemp -d "${WORK:?}/denoise.XXXXXXXX") &&
+MOOTENNISCUT_DSP=$(sh scripts/denoise-build.sh "$build") &&
+export MOOTENNISCUT_DSP &&
+python3 -B -m unittest discover -s tests -p 'test_denoise_backend.py' -v
+```
+
+- [加载器](../scripts/denoise_backend.py)按模块检查接口版本与所需符号。默认 `backend="auto"`，库路径为空、不可用或缺少对应接口时回到原算法。用 `backend="native"` 强制测试加速，缺少支持时会报错。用 `backend="reference"` 强制原算法。运算中途出错要检查输入与构建，丢弃该次结果。可用 `unset MOOTENNISCUT_DSP` 恢复默认环境。
+- 查看 clean5 的 debug 和 reduce_room 的报告中的 backend。音频还要检查 applied，跳过处理的短片或安静片段不能用于计算降噪加速比。运行时不要在同一个文件上叠加两种算法。
+- 对照时锁定解码内容、球心、档位、线程数和音频强度。先各预热一次，再交替计时五轮，报告中位数。对比全部像素和样本，8 位各通道差值不超过 1，归一化 PCM 绝对差不超过 0.000002。另查球心、镜头断点、块边界和击球声像。整片导出从读源到封装完成另计，并独立检查交付文件。
