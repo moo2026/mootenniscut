@@ -1,6 +1,6 @@
 # 命令与输入说明
 
-从技能根目录执行。把 WORK 设为此次项目可写的独立工作目录，原片在技能目录外。命令中的数值仅为示例。脚本不会替你操作剪辑软件。Python 3.10+，媒体操作依赖 PATH 中的 ffmpeg 与 ffprobe，透明叠层另需 Pillow 10.1+ 和 FFmpeg 的 prores_ks。
+从技能根目录执行。把 WORK 设为此次项目可写的独立工作目录，原片在技能目录外。命令中的数值仅为示例。直出视频无需桌面剪辑软件。Python 3.10+，媒体操作依赖 PATH 中的 ffmpeg 与 ffprobe，透明叠层另需 Pillow 10.1+ 和 FFmpeg 的 prores_ks。
 
 ## 找候选窗口
 
@@ -10,15 +10,33 @@ python3 -B scripts/scan.py "$WORK/court.mov"
 
 按原片显示顺序每秒约取五帧，计算相邻小图的平均灰度变化。输出帧率、尺寸、总帧数、可读时间码和候选复核范围。可调 --threshold（平均灰阶差）、--gap（停顿秒数）、--pad（两侧额外秒数）。结果允许重叠。固定机位小球可能几乎不改变全画面灰度，路人和相机晃动则可能产生误报。必须看窗口外片段、听击球声，不能把结果直接当作删段指令。
 
-## 做正片或集锦
+## 共用回合清单
 
-参照 [虚构比赛](../examples/match.json) 建立工作目录里的 match.json。路径相对该 JSON。源路径会写入 XML，生成的 XML 仅供本地使用。
+参照 [虚构比赛](../examples/match.json) 建立工作目录里的 match.json。路径相对该 JSON。直出按解码帧计时。另选 XML 时，源路径会写入工程，仅供本地使用。
 
-- title 为项目标题。fps 写精确有理数字符串。width、height 为同规格原片和项目画布的像素尺寸。只支持等尺寸、同恒定帧率、方形像素、无旋转、SDR Rec.709、单路视频和 48 kHz 双声道的简单素材。用 ffprobe 检查格式，帧率字段相等不能排除所有可变帧率。缺总帧数、时间戳异常或复杂音轨需先规范素材，或沿用 FCP 原工程。
-- sources 逐卷填写 file、frames 和 start_frame。最后一项是媒体起始时间码对应的整数帧，通常为 0。有非零时间码时从本机 FCP 导回的 asset.start 除以 frameDuration 核定。探测只做初筛，不会换算丢帧码。
-- rallies 按成片顺序排列。id 全局唯一。keep 控制保留，highlight 标记综合精彩回合。featured 是该分有关键表现的球员列表，winners 是得分方成员列表，未知用 null。个人版同时要求保留、本人参与和本组得分。chapter 可省略，在第一段起始写章节。
+- title 为项目标题。fps 写精确有理数字符串。width、height 为同规格原片和项目画布的像素尺寸。只支持等尺寸、同恒定帧率、方形像素、无旋转、SDR Rec.709、单路视频和 48 kHz 双声道的简单素材。用 ffprobe 检查格式，帧率字段相等不能排除所有可变帧率。缺总帧数、时间戳异常或复杂音轨需先规范素材，或沿用原项目可用的渲染流程。
+- sources 逐卷填写 file 和 frames。仅交付 FCPXML 时还要填写 start_frame，即媒体起始时间码对应的整数帧，通常为 0。有非零时间码时从本机 FCP 导回的 asset.start 除以 frameDuration 核定。探测只做初筛，不会换算丢帧码。
+- rallies 按成片顺序排列。id 全局唯一。keep 控制保留，highlight 标记综合精彩回合。featured 是该分有关键表现的球员列表，winners 是得分方成员列表，未知用 null。所有模式只取 keep 为真的回合。个人高光要求本人参与，个人得分还要求本组得分。chapter 可省略，直出默认用原编号作章名。
 - parts 按连续顺序列出 src、in、out，均以该媒体第一帧为 0，入点含、出点不含。同一输出不能重复使用重叠区间。跨卷的同一分写在一起。
-- camera 可省略。每项为 [段内相对帧, 源画面中心目标x, y, 缩放倍数]，左上为 (0,0)，右下为 (1,1)。首尾必须覆盖 0 和段长减一，时间递增。镜头中心应提前平滑，留下一拍空间。脚本转换为源时间上的 FCP 变换并限制关键帧位置，不检测人物或保证插值时全程不露边。
+- camera 可省略。每项为 [段内相对帧, 源画面中心目标x, y, 缩放倍数]，左上为 (0,0)，右下为 (1,1)。首尾必须覆盖 0 和段长减一，时间递增。镜头中心应提前平滑，留下一拍空间。直出逐帧线性插值并限制裁窗中心，保持等比缩放。FCPXML 写入对应变换关键帧。两者需分别实看，尤其是关键帧之间和画面边缘。
+
+## 直接导出 MP4
+
+需要 NumPy、OpenCV、FFmpeg（libx264 和 AAC）和 ffprobe。使用偶数宽高、逐行、有限范围的 8 位 yuv420p 视频，音视频流从零开始，保持原同步关系。未知色彩标记需先核实。输入可为校正好的固定机位原片、跨卷素材或已有母版。鱼眼展开、变速、额外字幕、音频修复和去噪按项目另行处理，勿重复烘焙已有特效。
+
+```sh
+python3 -B scripts/render.py "$WORK/match.json" "$WORK/full.mp4"
+python3 -B scripts/render.py "$WORK/match.json" "$WORK/best.mp4" --mode highlights
+python3 -B scripts/render.py "$WORK/match.json" "$WORK/actions.mp4" --mode featured --player Blue
+python3 -B scripts/render.py "$WORK/match.json" "$WORK/points.mp4" --mode player --player Blue
+```
+
+- 仅用经核实的空闲余量叠化。在后一分的对象里加 `"dissolve_from":{"P01":18}`，表示紧接 P01 时两分重叠 18 帧，声音等功率交叉渐变，章节置于叠化中点。按帧率、击球和反应时长选值。筛选后若前一分改变，需核实新组合再配置。未指定的组合硬切，同一分内的 parts 按顺序连接。累计帧数为各段长度之和减去实际叠化帧数。
+- 用最终输出坐标和总帧数生成全画幅透明 MOV，传 `--layer "$WORK/trail.mov"` 一次叠加。输出模式变化会改变时间轴，需同步更新球迹、字幕和估速。提前清除叠化内的残线。只修改已有成片的透明层时，优先用 FFmpeg 合成并直拷未变的原声。片段库 XML 另用于手剪交接。
+- 输出为 H.264 与 48 kHz 双声道 AAC，默认 `--crf 14`，按清晰度和分享要求调整。输出父目录须已建立且可写，临时混音和叠化帧也放在该目录，预留音频每秒约 384 KB 及最长叠化帧数 × 宽 × 高 × 1.5 字节。不要覆盖旧文件。
+- 导出后自动解码并核对章节。标准输出为含分段、帧数和 flags 的 JSON，保存在项目中。退出码 1 表示有待复核项，如暗帧、静音、峰值或时长偏差。参数或编码失败返回 2，半成品需隔离。检查文件后再交付。
+
+## 可选 FCPXML 交接
 
 ```sh
 python3 -B scripts/edit.py "$WORK/match.json" "$WORK/full.fcpxml"
@@ -26,7 +44,7 @@ python3 -B scripts/edit.py "$WORK/match.json" "$WORK/best.fcpxml" --mode highlig
 python3 -B scripts/edit.py "$WORK/match.json" "$WORK/blue.fcpxml" --mode player --player Blue
 ```
 
-输出文件须不存在。生成 FCPXML 1.13 平面硬切时间线。仅在无媒体合成示例时使用 --offline，离线生成物会缺媒体。导入前检查实际软件支持的版本。不同画幅、嵌套、变速或精剪工程应另做适配，不能套用初剪生成器覆盖。
+输出文件须不存在。生成 FCPXML 1.13 平面硬切时间线，支持上述四种模式，不写入直出专用的叠化。仅在无媒体合成示例时使用 --offline，离线生成物会缺媒体。导入前检查实际软件支持的版本。不同画幅、嵌套、变速或精剪工程应另做适配，不能套用初剪生成器覆盖。
 
 ## 手剪差异
 

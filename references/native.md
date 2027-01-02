@@ -1,6 +1,24 @@
 # 用 C++ 加速球位复查和发球估速
 
-网球项目优先用 C++ 处理高频逐帧计算。用现有的硬件解码和 Metal 降噪，Python 管剪辑清单、调度和检验。新实现逐项与可复现的基准比对后再切换。此处两个内核负责局部像素查找和世界射线估速。触拍检测与绘制另用[白金短闪](strike.md)的编译脚本。双向调度、剪辑与拖尾绘制仍可调用原流程。
+网球项目优先用 C++ 处理高频逐帧计算。按设备实测选择硬件解码、Metal 或 CPU 降噪，Python 管剪辑清单、调度和检验。新实现逐项与可复现的基准比对后再切换。此处两个内核负责局部像素查找和世界射线估速。触拍检测与绘制另用[白金短闪](strike.md)的编译脚本。双向调度、剪辑与拖尾绘制仍可调用原流程。
+
+## 球迹绘制与性能复测
+
+先分开计时解码、逐帧处理、编码、磁盘读写和验收。在同一分辨率、帧率和输入上重复计时，给出中位数。核对输出像素、触拍帧、轨迹缺口、音画同步和峰值后再启用优化。局部加速比不能当成整片加速比。
+
+- 像素计算优先使用已验证的原生实现。找球、运动色差、射线测速、击球转向与短闪各有 C++ 内核，需分别编译调用。启用 OpenCV 时，scan 和 check_video 用 C++ 归约灰度数据，未安装时保留相同判定的 Python 路径。render 使用 OpenCV 做等比变换与混合，FFmpeg 管编解码。
+- 五帧降噪主要用 OpenCV 与 NumPy，音频频谱用 SciPy，选片评分用 scikit-learn。Python 编排、检查与记录。现有原生库能完成的工作先量耗时，再决定是否重写。项目自定义渲染器与这些单项工具需显式集成。
+- 生成透明球迹时优先在可信的项目构建目录编译以下 C++17 绘制内核。WORK 为已核实的工作目录，build 为新建的空目录。macOS 用 `-dynamiclib` 与 .dylib，Linux 用 `-shared -fPIC` 与 .so。将 TMPDIR 和编译缓存定向到项目盘。
+
+```sh
+export TMPDIR="$build"
+lib="$build/trail.so"
+c++ -std=c++17 -O3 -ffp-contract=off -shared -fPIC scripts/trail_mask.cpp -o "$lib"
+RALLY_TEST_LIB="$lib" python3 -B -m unittest discover -s tests -p 'test_render.py'
+python3 -B scripts/overlay.py "$WORK/overlay.json" "$WORK/trail.mov" --raster-lib "$lib"
+```
+
+只加载自己编译并验证的动态库。未提供 --raster-lib 时使用原 Python 绘制逻辑。编译不可用或像素复测不符时保留参考实现。比较同一帧的透明度和颜色，覆盖快速斜线、画布边缘、重叠、断点和消隐。该内核只绘制已确认的球路，不生成新球位。
 
 ## 首版球迹检查
 
