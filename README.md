@@ -1,19 +1,73 @@
-# mootenniscut · 网球比赛剪辑
+# Moo TennisCut · 网球回合剪辑
 
-根据同一份回合清单直接导出 MP4 正片、精彩集锦、个人高光和个人得分集锦。无需安装 Final Cut Pro。需要继续手剪时，可另交 FCPXML 工程并对照修改前后的剪点。
+一场比赛只维护一份回合清单。先按原编号选球，再导出比赛正片、精彩集锦或个人集锦。需要继续手剪时，同一份清单也能生成 FCPXML 初剪工程。视频在本机处理，直出 MP4 无需安装 Final Cut Pro。
 
-适合固定机位比赛录像。核心是按整分做判断，保留发球准备、最后一拍和场上反应。附带的本地工具处理候选窗口、时间线、手剪差异、估速、透明球迹和成片检测。球员选择、击球坐标、得分和取舍需要结合录像确认。没有捆绑视觉模型，也不要求上传视频。
+![三分合成示例。保留 P01、P03，跳过 P02。Blue 的个人得分集锦只收录 P01。](tennis-demo.gif)
 
-## 直接出片
+[观看无声 MP4 演示](tennis-demo.mp4) · [查看示例清单](examples/match.json) · [完整命令](references/tools.md)
 
-准备 Python 3.10+、FFmpeg、ffprobe、NumPy 和 OpenCV。按[输入说明](references/tools.md#共用回合清单)建立项目自己的 match.json，使用已校正的同规格恒定帧率 SDR 素材。在技能目录运行，WORK 指向项目工作目录。
+## 一分球可以进哪些版本
+
+| 版本 | 参数 | 入选条件 | 示例结果 |
+| --- | --- | --- | --- |
+| 比赛正片 | `full`，默认 | 保留的全部回合 | P01、P03 |
+| 精彩集锦 | `highlights` | 另有精彩标记 | P01、P03 |
+| 个人高光 | `featured --player Blue` | Blue 有关键表现 | P01、P03 |
+| 个人得分 | `player --player Blue` | Blue 有关键表现且本方得分 | P01 |
+
+P02 已明确删除，所有版本都跳过。P03 有 Blue 的关键表现，胜方未知，所以个人高光保留这一分。P01 的 Green 也在得分方名单里，清单未记录他有关键表现，不能据此选入他的个人得分集锦。
+
+## 在 Codex 中使用
+
+技能标识和安装目录沿用 `mootenniscut`。将本版安装包解压到 `${CODEX_HOME:-$HOME/.codex}/skills/`，确认目录结构为 `mootenniscut/SKILL.md`。已有本地改动时，先留备份并核对差异。新会话可用以下说法。
+
+> 用 $mootenniscut 做这场双打的编号试看。保留发球准备和末拍后的反应，已经删掉的回合不恢复。
+
+> 用 $mootenniscut 按最新清单导出正片，再剪一版 Blue 的个人得分集锦。胜负未核实的球单列给我。
+
+> 用 $mootenniscut 对比我手剪前后的工程，找出提前入点和延长出点的回合。只复盘，不改文件。
+
+## 一个命令入口
+
+在项目根目录运行 `python3 -B mootenniscut.py --help` 查看全部命令。旧的 `scripts/*.py` 调用仍可用。先用 `python3 -B mootenniscut.py doctor` 检查当前 Python、FFmpeg、ffprobe 和编码器。缺少 MP4 依赖时返回 1，离线预检仍可单独运行。检测结果只说明依赖是否可用，实际素材还需单独验证。
+
+## 先试一次预检
+
+在技能根目录运行。以下命令只需 Python 3.10+，不读取任何录像。
 
 ```sh
-python3 -B scripts/render.py "$WORK/match.json" "$WORK/full.mp4"
-python3 -B scripts/render.py "$WORK/match.json" "$WORK/actions.mp4" --mode featured --player Blue
+python3 -B mootenniscut.py plan examples/match.json --mode player --player Blue
 ```
 
-[直出工具](references/tools.md#直接导出-mp4)支持跨卷、运镜关键帧、声画交叉渐变、章节和全长透明图层，完成后自动解码检查。需事先核实回合、人物、球位和过渡余量。需要球迹时可用 [C++ 加速绘制](references/native.md#球迹绘制与性能复测)。特殊投影、去噪和估速按所需模块处理。
+输出应有一分入选，共 180 帧、3.003 秒。报告逐分说明取舍，并列出源帧、输出剪点、章节和实际叠化区间。加 `--probe` 可检查已选媒体的规格和音轨长度。[预检字段与退出码](references/tools.md#出片前预检)
+
+## 剪一场比赛
+
+准备 FFmpeg、ffprobe、NumPy 和 OpenCV。把 WORK 指向项目盘上的独立工作目录。脚本适用于校正好的同规格恒定帧率 SDR 素材，具体要求见[共用回合清单](references/tools.md#共用回合清单)。
+
+1. **找到整分**。已有清单时先核对手改。没有清单时，用 `scripts/scan.py` 找运动窗口，对照录像和原声补齐发球准备、末拍落地与场上反应。按示例填写项目自己的 match.json。跨卷一分可有多段，保留同一编号。
+2. **预检和试看**。核对实际入选回合。需要选片时用 `review`，左下角保留可打印的 ASCII 原编号。反馈按原编号写入清单副本。
+3. **导出和验片**。按目标版本重新预检，核对转场与章节。脚本会解码全片并检查暗帧、静音和峰值。返回的 flags 需逐项回看。正式输出用 `render` 和新文件名。
+
+```sh
+: "${WORK:?先设置独立工作目录 WORK}"
+python3 -B mootenniscut.py plan "$WORK/match.json" --probe
+python3 -B mootenniscut.py review "$WORK/match.json" "$WORK/review.mp4" --crf 22
+python3 -B mootenniscut.py render "$WORK/match.json" "$WORK/full.mp4"
+python3 -B mootenniscut.py render "$WORK/match.json" "$WORK/blue.mp4" --mode player --player Blue
+```
+
+## 按需增加处理
+
+| 任务 | 工具与边界 |
+| --- | --- |
+| 历史选球 | [按场回测](references/editorial.md#按场回测)只用明确的人工删留训练，比较全留基准和误删，评分不改清单 |
+| 跟随构图与叠化 | [直出工具](references/tools.md#直接导出-mp4)按已核对的关键帧和相邻回合余量执行，跨卷动作连续拼接 |
+| 轨迹和估速 | [检查缺口与自适应配色](references/finish.md#白背景与动态配色)使用最终构图下的球位和干净底片，侧拍另见[击球效果](references/strike.md)和[估速](references/serve-rays.md) |
+| 手剪交接 | [导出硬切 FCPXML](references/tools.md#可选-fcpxml-交接)，可选[复用透明片段](references/tools.md#透明素材复用)，用[工程对照](references/tools.md#手剪差异)查看手改 |
+| 声画降噪 | [运动保护](references/denoise.md)与[球馆环境音](references/court-audio.md)按素材需要接入，避免重复处理 |
+
+项目不捆绑视觉模型。运动窗口只供找球，球员身份、关键参与、胜方、球位和真实剪点要结合原片确认。更改筛选、运镜或播放速度后，应在新的输出时间线上重新对齐球迹、字幕和声音。
 
 ## C++ 降噪效率
 
@@ -28,57 +82,20 @@ python3 -B scripts/render.py "$WORK/match.json" "$WORK/actions.mp4" --mode featu
 
 按[编译与复测](references/native.md#声画降噪加速)启用。macOS 可同时加速[运动保护降噪](references/denoise.md)与[球馆环境音](references/court-audio.md)。Linux 提供可移植的视频内核，音频沿用 SciPy。其他环境可直接使用原算法。两个接口在项目流程中按需调用，单独运行 `render.py` 不会自动给素材再降一次噪。
 
-## 可选的手剪交接演示
+## 用合成素材验证
 
-<p align="center">
-  <img src="tennis-demo.gif" width="100%" alt="合成样例：三个回合的原片时间线，保留 P01、P03，跳过 P02，再输出正片、精彩球及个人得分三个 FCPXML。" />
-</p>
-
-[查看高清 MP4（无声）](tennis-demo.mp4) · [复现演示](render-tennis-demo.py)
-
-美网风格配色：海军蓝、球场蓝与网球荧光黄。演示由公开合成测试样例生成，球场动画为示意，时间线与段数来自实际样例的回合记录及 FCPXML 输出。未使用私人比赛录像，亦不表示已在 Final Cut Pro 中验证导入和播放。
-
-## 在 Codex 中使用
-
-在 macOS 或 Linux 上运行以下命令，安装到当前用户的 Codex 技能目录。已有同名目录时，先检查本地修改。也可以下载仓库 ZIP，将解压后的目录改名为 `mootenniscut`，确保下一层就是 [SKILL.md](SKILL.md)。
+从技能根目录运行，输出子目录须尚不存在。完整测试另需 Pillow 10.1+、SciPy、scikit-learn 和 FFmpeg 的 prores_ks。C++ 加速测试按[原生编译说明](references/native.md)设置库路径。
 
 ```sh
-mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills"
-git clone https://github.com/moo2026/mootenniscut.git "${CODEX_HOME:-$HOME/.codex}/skills/mootenniscut"
+: "${WORK:?先设置独立工作目录 WORK}"
+export TMPDIR="$WORK"
+python3 -B -m unittest discover -s tests
+python3 -B tests/smoke.py "$WORK/fixture" --direct --overlay
 ```
 
-在新会话里试试以下两种用法。
+合成测试核对四种 MP4 与预检的剪点、章节和帧数，并检测编号切换、透明层、黑块、静音和防覆盖。传入 `--dtd` 和本机 FCPXML 1.13 DTD 路径可用 xmllint 检查结构。软件内导入和播放须另行实测。
 
-> 用 $mootenniscut 剪这场双打。直接出 MP4 正片。去掉等球和捡球，保留整分，接发准备和搭档反应尽量完整。另挑个人得分候选，结果看不清的先留空。
-
-> 用 $mootenniscut 对比我手剪前后的两个工程，找出提前入点和延长出点的例子。只复盘，不改文件。
-
-## 不用私人素材也能试
-
-在技能目录运行。Python 3.10+ 即可生成示例 XML 并跑核心单元测试。先把环境变量 WORK 设为已有的可写工作目录。离线示例引用虚构原片，仅演示结构。
-
-```sh
-: "${WORK:?请先设置独立工作目录 WORK}"
-python3 -B -m unittest discover -s tests -p 'test_editor.py'
-python3 -B -m unittest discover -s tests -p 'test_overlay_store.py'
-python3 -B scripts/edit.py examples/match.json "$WORK/demo.fcpxml" --offline
-```
-
-可选功能包括[按场回测与个人高光](references/editorial.md)、[球馆声音](references/court-audio.md)、[运动保护降噪](references/denoise.md)和[原生球迹复核](references/native.md)。安装 NumPy、SciPy、OpenCV 和 scikit-learn 后可运行 `python3 -B -m unittest discover -s tests`。C++ 球位测试需另按原生球迹说明编译执行。
-
-用 FFmpeg 和 ffprobe 生成合成原片，输出目录必须尚不存在。加 --direct 需安装 NumPy 和 OpenCV。加 --overlay 时另需 Pillow 10.1+ 和 prores_ks 编码器。加 --dtd 并传入本机 FCPXML 1.13 DTD 文件可测试 XML 结构，需 xmllint。
-
-```sh
-python3 -B tests/smoke.py "$WORK/tennis-demo" --direct --overlay
-```
-
-生成的 court.mov 只有测试图与测试音。full.fcpxml 和 highlights.fcpxml 各包含 2 段，player.fcpxml 只包含 1 段。测试另生成一条含 30 帧下半屏黑块及静音的故障样本。--direct 实测四种 MP4 的取舍、叠化、章节与全片解码，配合 --overlay 还会检查透明层合成。仅 FCP 工程导入和软件内播放需要在装有 Final Cut Pro 的 Mac 上另行验证。
-
-[输入字段与完整命令](references/tools.md) · [选球和跟随](references/editorial.md) · [转播和验收](references/finish.md)
-
-## 减少透明图层占用
-
-使用 [片段库模式](references/tools.md#透明素材复用) 时，球速数字和轨迹分别保存为局部透明 MOV，位置和时序由独立 FCPXML 记录。新版本复用未变化的片段。片段库属于长期项目媒体。使用现有手剪时间线前先在副本核对对齐情况，原有全画幅输出方式仍可用。
+[演示生成脚本](render-tennis-demo.py)读取上述合成 MP4 的章节，球场动画为示意。配置中文字体 DEMO_FONT 和字体序号 DEMO_FONT_INDEX 后运行 `python3 -B render-tennis-demo.py "$WORK/fixture" "$WORK/demo"`。
 
 ## 数据与隐私
 

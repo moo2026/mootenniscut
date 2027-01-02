@@ -3,10 +3,10 @@
 
 Requirements: Python 3, Pillow, ffmpeg; a Simplified Chinese Noto Sans CJK font.
 Example (new scratch path, no personal media):
-  python3 tests/smoke.py /tmp/mootenniscut-fixture --overlay
-  python3 render-tennis-demo.py /tmp/mootenniscut-fixture /tmp/mootenniscut-demo-output
+  python3 -B tests/smoke.py "$WORK/fixture" --direct
+  python3 -B render-tennis-demo.py "$WORK/fixture" "$WORK/demo"
 Set DEMO_FONT to a different CJK TrueType/OpenType font if needed.
-The court is only a schematic; timeline and comparison data derive from FCPXML output.
+The court is only a schematic; timeline and chapter counts derive from the synthetic MP4 exports.
 """
 import json
 import math
@@ -14,18 +14,23 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import xml.etree.ElementTree as ET
+
 from PIL import Image, ImageDraw, ImageFont
 
 fixture, out = map(Path, sys.argv[1:3])
-out.mkdir(parents=True, exist_ok=True)
+out.mkdir(parents=True, exist_ok=False)
 match = json.loads((fixture / "match.json").read_text())
 rallies = match["rallies"]
 source_frames = match["sources"]["A"]["frames"]
-modes = ("full", "highlights", "player")
-docs = {m: ET.parse(fixture / (m+".fcpxml")) for m in modes}
-clip_lists = {m: [c.attrib["name"].split(".")[0] for c in docs[m].findall(".//asset-clip")] for m in modes}
-assert clip_lists == {"full": ["P01", "P03"], "highlights": ["P01", "P03"], "player": ["P01"]}
+modes = ("full", "highlights", "featured", "player")
+clip_lists = {}
+for mode in modes:
+    chapters = json.loads(subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_chapters", "-of", "json", fixture/(mode+".mp4")
+    ]))["chapters"]
+    labels = {r.get("chapter", r["id"]): r["id"] for r in rallies}
+    clip_lists[mode] = [labels[c["tags"]["title"]] for c in chapters]
+assert list(clip_lists.values()) == [["P01","P03"]]*3 + [["P01"]]
 font_path = os.environ.get("DEMO_FONT", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
 font_index = int(os.environ.get("DEMO_FONT_INDEX", "2"))
 fonts = {}
@@ -50,10 +55,10 @@ def frame(n):
         d.text((x,y),s,font=f(size),fill=color,anchor=anchor)
     def rect(z,col):
         d.rectangle(z,fill=col)
-    txt(42,32,"mootenniscut",34,PAPER)
+    txt(42,32,"Moo TennisCut",34,PAPER)
     txt(920,40,"SYNTHETIC WORKFLOW / 0"+str(stage+1),15,MUTED, "rt")
-    headings = ["01   逐分标记，保留完整回合", "02   剪掉不保留的片段", "03   输出三类可继续手剪的时间线"]
-    subheads = ["人工确认哪些回合值得保留，不猜测未知胜者。", "根据相同回合记录生成 XML，保留原片帧位置。", "实际示例生成 FCPXML；不代表已在 Final Cut Pro 中导入。"]
+    headings = ["01   逐分标记，保留完整回合", "02   P01 与 P03 之间叠化 18 帧", "03   同一份清单，四种剪法"]
+    subheads = ["人工确认哪些回合值得保留，不猜测未知胜者。", "两个回合各 180 帧，叠化后共 342 帧。编号在第 171 帧切换。", "Blue 在 P03 有关键表现，胜方待核。个人高光保留这一分，个人得分暂不收录。"]
     txt(42,91,headings[stage],29)
     txt(44,135,subheads[stage],17,MUTED)
     if stage<2:
@@ -90,13 +95,14 @@ def frame(n):
             txt(894,y,("Blue / Green" if r["winners"] else "胜者未判定"),14,MUTED,"rt")
         # Source timeline. Exact frame coordinates are derived from the fixture.
         x0,y0,x1=44,426,918
-        txt(x0,403,("原片  ·  480 帧" if stage==0 else "正片  ·  360 帧（两段整分）"),15,MUTED)
+        txt(x0,403,("原片  ·  480 帧" if stage==0 else "正片  ·  342 帧（含叠化）"),15,MUTED)
         included=[r for r in rallies if r["keep"]] if stage==1 else rallies
-        duration=sum(r["parts"][0]["out"]-r["parts"][0]["in"] for r in included) if stage==1 else source_frames
+        duration=342 if stage==1 else source_frames
         rect((x0,y0,x1,y0+53),PANEL)
         offset=0
         for r in included:
             part=r["parts"][0]; length=part["out"]-part["in"]
+            if stage==1: length=171
             left=offset if stage==1 else part["in"]; offset+=length
             x=x0+round((x1-x0)*left/duration)
             xx=x0+round((x1-x0)*(left+length)/duration)
@@ -110,32 +116,32 @@ def frame(n):
         txt(x1,491,str(duration)+" f",13,MUTED,"rt")
     else:
         # Data from real sample outputs, not a mock FCP interface.
-        labels={"full":"正片","highlights":"精彩球","player":"Blue 个人得分"}
+        labels={"full":"比赛正片","highlights":"精彩集锦","featured":"Blue 个人高光","player":"Blue 个人得分"}
         for i,mode in enumerate(modes):
-            y=181+i*100
-            rect((42,y,918,y+83),PANEL)
+            y=173+i*81
+            rect((42,y,918,y+72),PANEL)
             txt(61,y+14,labels[mode],21)
-            txt(61,y+48,mode+".fcpxml",14,MUTED)
+            txt(61,y+48,mode+".mp4",14,MUTED)
             for j,clip in enumerate(clip_lists[mode]):
                 a=320+j*205
-                rect((a,y+18,a+195,y+64),KEEP)
-                if mode=="player": rect((a,y+18,a+4,y+64),LIME)
-                txt(a+97,y+41,clip,19,PAPER,"mm")
-            txt(895,y+32,str(len(clip_lists[mode]))+" 段",24,PAPER,"rt")
-        txt(42,499,"已按测试样本核验输出：2 / 2 / 1 段",15,MUTED)
+                rect((a,y+13,a+195,y+59),KEEP)
+
+                txt(a+97,y+36,clip,19,PAPER,"mm")
+            txt(895,y+25,str(len(clip_lists[mode]))+" 分",24,PAPER,"rt")
+        txt(42,499,"按合成样片的实际章节核对",15,MUTED)
     for i in range(3):
         rect((801+i*40,511,834+i*40,515),LIME if i==stage else INACTIVE)
     return img
 
 # Encode from frames via pipe, no audio track. Use ffmpeg for deterministic looping GIF.
 movie=out/"tennis-demo.mp4"
-cmd=["ffmpeg","-v","error","-y","-f","rawvideo","-pixel_format","rgb24","-video_size",f"{W}x{H}",
+cmd=["ffmpeg","-v","error","-n","-f","rawvideo","-pixel_format","rgb24","-video_size",f"{W}x{H}",
      "-framerate",str(FPS),"-i","-","-an","-c:v","libx264","-crf","23","-pix_fmt","yuv420p","-movflags","+faststart",str(movie)]
 proc=subprocess.Popen(cmd,stdin=subprocess.PIPE)
 for n in range(153):
     proc.stdin.write(frame(n).tobytes())
 proc.stdin.close()
 if proc.wait(): raise SystemExit("MP4 encoding failed")
-subprocess.run(["ffmpeg","-v","error","-y","-i",str(movie),
+subprocess.run(["ffmpeg","-v","error","-n","-i",str(movie),
     "-vf","fps=8,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=40[p];[b][p]paletteuse=dither=none",
     "-loop","0",str(out/"tennis-demo.gif")],check=True)

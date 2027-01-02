@@ -66,3 +66,11 @@
 !/scripts/denoise-build.sh
 !/scripts/denoise_backend.py
 !/tests/test_denoise_backend.py
+
+# Shared planning and review.
+!/scripts/timeline.py
+!/scripts/plan.py
+!/scripts/adaptive_trail.py
+!/tests/test_timeline.py
+!/tests/test_adaptive_trail.py
+!/mootenniscut.py
