@@ -20,6 +20,21 @@ python3 -B scripts/scan.py "$WORK/court.mov"
 - parts 按连续顺序列出 src、in、out，均以该媒体第一帧为 0，入点含、出点不含。同一输出不能重复使用重叠区间。跨卷的同一分写在一起。
 - camera 可省略。每项为 [段内相对帧, 源画面中心目标x, y, 缩放倍数]，左上为 (0,0)，右下为 (1,1)。首尾必须覆盖 0 和段长减一，时间递增。镜头中心应提前平滑，留下一拍空间。直出逐帧线性插值并限制裁窗中心，保持等比缩放。FCPXML 写入对应变换关键帧。两者需分别实看，尤其是关键帧之间和画面边缘。
 
+## 出片前预检
+
+`plan.py` 和 `render.py` 用同一套选球规则和直出时间线。默认只读清单，Python 标准库即可。加 `--probe` 逐卷核对入选媒体的规格、起点、帧数和已知音轨长度，实际解码仍在导出时进行。预检与导出使用相同的 `--mode` 和 `--player`。
+
+```sh
+python3 -B scripts/plan.py examples/match.json --mode player --player Blue
+python3 -B scripts/plan.py "$WORK/match.json" --probe
+python3 -B scripts/render.py "$WORK/match.json" "$WORK/review.mp4" --review --crf 22
+```
+
+- `decisions` 按原编号列出首个适用原因。selected 入选，excluded 已排除，not_highlight 未标精彩，not_featured 未列为关键参与者，unknown_result 结果未知，not_winner 所列得分方不含本人。同一球员在两个名单中用同一拼写，区分大小写。编号、姓名、章节和标题去掉首尾空格，JSON 键和单个名单内的姓名不能重复。
+- `cuts` 标明卷号 src、段序 part、源入点 first、段长 n、输出区间 [start,end) 及入场重叠帧数 head。`chapters` 使用输出帧。`hide_trails` 是本版本实际叠化区间，可与其他无球区间合并去重后用于透明层。`mix_and_tail_bytes` 仅估算混音与叠化临时空间，不含影片、图层和文件系统开销。
+- 退出码 0 表示本次预检通过，1 表示没有入选回合、前序编号不存在或排在当前回合之后，2 表示参数、清单或媒体检查失败。未选中的回合不要求提供可访问的素材。核对 `media_checked`，离线预检不能证明原片可用。
+- `--review` 沿用当前筛选，左下角显示原编号，跨卷不换号，叠化中点随章节切换。只支持可打印 ASCII 编号，不与 `--layer` 同用。中文编号可用项目字幕工具。试看不自动恢复删项，正式导出不传此参数。
+
 ## 直接导出 MP4
 
 需要 NumPy、OpenCV、FFmpeg（libx264 和 AAC）和 ffprobe。使用偶数宽高、逐行、有限范围的 8 位 yuv420p 视频，音视频流从零开始，保持原同步关系。未知色彩标记需先核实。输入可为校正好的固定机位原片、跨卷素材或已有母版。鱼眼展开、变速、额外字幕、音频修复和去噪按项目另行处理，勿重复烘焙已有特效。
@@ -34,7 +49,7 @@ python3 -B scripts/render.py "$WORK/match.json" "$WORK/points.mp4" --mode player
 - 仅用经核实的空闲余量叠化。在后一分的对象里加 `"dissolve_from":{"P01":18}`，表示紧接 P01 时两分重叠 18 帧，声音等功率交叉渐变，章节置于叠化中点。按帧率、击球和反应时长选值。筛选后若前一分改变，需核实新组合再配置。未指定的组合硬切，同一分内的 parts 按顺序连接。累计帧数为各段长度之和减去实际叠化帧数。
 - 用最终输出坐标和总帧数生成全画幅透明 MOV，传 `--layer "$WORK/trail.mov"` 一次叠加。输出模式变化会改变时间轴，需同步更新球迹、字幕和估速。提前清除叠化内的残线。只修改已有成片的透明层时，优先用 FFmpeg 合成并直拷未变的原声。片段库 XML 另用于手剪交接。
 - 输出为 H.264 与 48 kHz 双声道 AAC，默认 `--crf 14`，按清晰度和分享要求调整。输出父目录须已建立且可写，临时混音和叠化帧也放在该目录，预留音频每秒约 384 KB 及最长叠化帧数 × 宽 × 高 × 1.5 字节。不要覆盖旧文件。
-- 导出后自动解码并核对章节。标准输出为含分段、帧数和 flags 的 JSON，保存在项目中。退出码 1 表示有待复核项，如暗帧、静音、峰值或时长偏差。参数或编码失败返回 2，半成品需隔离。检查文件后再交付。
+- 导出后自动解码并核对章节。标准输出为含分段、帧数和 flags 的 JSON，保存在项目中。退出码 1 表示有待复核项，如暗帧、静音、峰值或时长偏差。参数、编码或检查异常返回 2。编码和解码检查在独立临时目录执行，完成后才写入新文件名。有 flags 的可读成片保留供复核。检查文件后再交付。
 
 ## 可选 FCPXML 交接
 
@@ -59,12 +74,13 @@ python3 -B scripts/compare.py "$WORK/before.fcpxml" "$WORK/after.fcpxmld"
 ```sh
 python3 -B scripts/estimate_serve.py --distance 15 --frames 30 --fps 60 --drag 0
 python3 -B scripts/overlay.py examples/overlay.json --audit
-python3 -B scripts/overlay.py examples/overlay.json "$WORK/trail.mov"
+# 有对齐底片时，按局部背景调整球迹颜色
+python3 -B scripts/overlay.py "$WORK/overlay.json" "$WORK/trail.mov" --background "$WORK/clean.mp4"
 ```
 
 速度例子返回 108 km/h，参数含义见[估速方法](finish.md)。叠层按[虚构样例](../examples/overlay.json)填写。frames 为输出长度，speed 可省略，起止同样为左闭右开，kmh 是已核的整数估值。shots 按时间排序，每拍 kind 为 normal 或 highlight，points 为 [叠层相对帧, 输出x, 输出y]。坐标归一化，来自完成运镜后的画面。逐帧连续才连线，不自动补缺。输出为无声透明 MOV，按对应起始帧连接，叠层不自动写进初剪 XML。
 
-默认采用 [v09 手机球迹与防闪参数](finish.md#轨迹)，旧版坐标文件可以直接读取。可选顶层字段 `"hide_trails": [[210, 242], [950, 1080]]` 表示在本段时间基准中隐藏球迹的区间，左闭右开，按时间排序且不重叠，结束帧不超过 frames。按真实叠化和无球区间填写。脚本提前渐隐，区间中禁止绘制，两侧不跨区连线。独立球速字幕不受影响。
+动态配色需传入[同时间线的干净底片](finish.md#白背景与动态配色)，不与 --audit 或 --library 混用。省略 --background 时用静态样式。默认采用 [v09 手机球迹与防闪参数](finish.md#轨迹)，旧版坐标文件可以直接读取。可选顶层字段 `"hide_trails": [[210, 242], [950, 1080]]` 表示在本段时间基准中隐藏球迹的区间，左闭右开，按时间排序且不重叠，结束帧不超过 frames。按真实叠化和无球区间填写。脚本提前渐隐，区间中禁止绘制，两侧不跨区连线。独立球速字幕不受影响。
 
 `--audit` 只读，不带输出路径。gaps 的每项为 [从 0 开始的拍序号, 首个缺帧, 恢复帧]，忽略跨隐藏区间的缺口。single_frame_gaps 为单帧缺口数。max_peak_drop 统计相邻帧球迹峰值不透明度指令的最大下降量，以 228 为满值。review_drop_frames 指下降至少 0.5 的后一帧。检查只看已标注的球位和绘制指令，不能发现整拍漏标或自动修复画面。按原片证据修正坐标再复查。
 
