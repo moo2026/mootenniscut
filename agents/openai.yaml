@@ -1,4 +1,4 @@
 interface:
-  display_name: "mootenniscut · 网球比赛剪辑"
-  short_description: "按回合直出网球正片和个人集锦，检查声音与球迹，支持可选手剪交接"
-  default_prompt: "用 $mootenniscut 剪这场网球比赛，保留完整回合，直接导出并检查 MP4 正片。"
+  display_name: "Moo TennisCut · 网球回合剪辑"
+  short_description: "按整分选球，生成编号试看、比赛正片和个人集锦，核对剪点与声画"
+  default_prompt: "用 $mootenniscut 剪这场网球比赛，保留完整回合，按最新取舍导出并检查 MP4 正片。"
