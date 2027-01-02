@@ -62,3 +62,7 @@
 !/scripts/render.py
 !/tests/test_render.py
 !/scripts/trail_mask.cpp
+!/scripts/denoise.cpp
+!/scripts/denoise-build.sh
+!/scripts/denoise_backend.py
+!/tests/test_denoise_backend.py
