@@ -6,6 +6,11 @@ import numpy as np
 from scipy import fft, signal
 from scipy.ndimage import gaussian_filter1d as smooth, median_filter
 
+if __package__:
+    from .denoise_backend import ptr, resolve
+else:
+    from denoise_backend import ptr, resolve
+
 FS = 48000
 N, HOP = 8192, 512
 WIN = np.sqrt(signal.windows.hann(N, sym=False)).astype('f')
@@ -32,9 +37,76 @@ def _power(v):
     return (z.real**2 + z.imag**2).mean(axis=1)
 
 
-def analyse(pcm):
+def _limits():
+    f = FREQ[:BINS]
+    limit = np.interp(f, [0,120,145,210,232,270,320,450,600,850,1250,1800,2300],
+                      [17,17,15,14,14,10,9,6,5,3,2,1,0])
+    sub = np.interp(f, [0,35,65,88,110,165,230,280], [42,32,12,4,2,1,.7,0])
+    return np.stack((limit, sub))
+
+
+def _gaussian(sigma, radius):
+    a = np.exp(-.5*(np.arange(-radius, radius+1)/sigma)**2)
+    return a/a.sum()
+
+
+_LIMITS = _limits()
+_NATIVE_LIMITS = _LIMITS.astype('f')
+_KERNELS = np.r_[_gaussian(1.2, 5), _gaussian(.8, 3), _gaussian(1.65, 7)]
+
+
+def _spectral(lib, a, cache):
+    # ABI v1 consumes interleaved float32 and a fixed square-root Hann window.
+    m, ch = len(a)//HOP+2, a.shape[1]
+    if (N, HOP, BINS, FS) != (8192, 512, 393, 48000) or WIN.shape != (8192,) or WIN.dtype != np.float32:
+        raise ValueError('Unsupported native spectral geometry')
+    if ch not in (1, 2) or m > 65536:
+        raise ValueError('Unsupported native audio block')
+    x = np.ascontiguousarray(np.pad(a, ((N//2, N//2+HOP), (0, 0)), mode='reflect'), dtype='f')
+    power = np.empty((m, BINS), 'f')
+    bins = np.empty((m, ch, 2, BINS), 'f') if cache else None
+    if lib.analyse_bins(m, ch, ptr(x), ptr(WIN), ptr(power), ptr(bins)):
+        raise RuntimeError('Native FFT failed')
+    return power, bins
+
+
+def _native_block(lib, a, floor, amount):
+    mask, bins = _spectral(lib, a, True)
+    m, ch = bins.shape[:2]
+    gains = np.empty_like(mask)
+    floor = np.ascontiguousarray(floor, dtype='f')
+    if floor.shape != (BINS,):
+        raise ValueError('Invalid spectral floor')
+    if lib.make_gain(m, ptr(mask), ptr(floor), ptr(_NATIVE_LIMITS),
+                     _KERNELS.ctypes.data, amount, ptr(gains)):
+        raise RuntimeError('Native gain calculation failed')
+    # Invert only the change to the low bins, preserving the rest of the signal.
+    delta = np.zeros(((m-1)*HOP+N, ch), 'f')
+    if lib.reconstruct(m, ch, ptr(bins), ptr(gains), ptr(WIN), ptr(delta)):
+        raise RuntimeError('Native inverse FFT failed')
+    out = delta[N//2:N//2+len(a)]
+    out *= 2*HOP/N/N
+    out += a
+    # The first and last half-window have fewer overlaps than the interior.
+    for lo, hi in ((0, min(N//2, len(a))), (max(N//2, len(a)-N//2), len(a))):
+        if hi <= lo:
+            continue
+        w = np.zeros(hi-lo, 'f')
+        for i in range(max(0, (lo-N//2)//HOP), min(m, (hi+N//2-1)//HOP+1)):
+            shift = i*HOP-N//2
+            left, right = max(lo, shift), min(hi, shift+N)
+            if left < right:
+                w[left-lo:right-lo] += WIN[left-shift:right-shift]**2
+        out[lo:hi] += a[lo:hi]*(w[:, None]*(2*HOP/N)-1)
+    return out
+
+
+def analyse(pcm, *, backend='auto'):
     """Return JSON-safe evidence and a linear per-bin reference, never a preset."""
-    a = _pcm(pcm)
+    return _analyse(_pcm(pcm), resolve(backend, 'audio'))
+
+
+def _analyse(a, lib):
     seconds = len(a) // FS
     if seconds < 6:
         return {'active': False, 'reason': 'short', 'seconds': seconds}, None
@@ -46,7 +118,8 @@ def analyse(pcm):
         x = a[i*FS:(i+1)*FS].astype('f', copy=False)
         z = fft.rfft(x.T * win, axis=1)[:, :801] / FS
         spectra.append((abs(z)**2).mean(axis=0))
-        v = _power(fft.rfft(_frames(x)*WIN))
+        v = (_power(fft.rfft(_frames(x)*WIN)) if lib is None
+             else _spectral(lib, x, False)[0])
         floor.append(smooth(v, 4, axis=0)[9:-9:5])
     power = np.stack(spectra)
     level = 10*np.log10(1e-20 + power)
@@ -80,10 +153,7 @@ def _block(a, floor, amount):
     ratio = smooth(smooth(mask, 1.2, axis=0) / (floor + 1e-10), .8, axis=1)
     weight = smooth(1 / (1 + np.minimum(ratio / 4.8, 1e5)**2.6), 1.65, axis=0)
     # Open up on high-SNR events. Both channels share the same real gain.
-    f = FREQ[:BINS]
-    limit = np.interp(f, [0,120,145,210,232,270,320,450,600,850,1250,1800,2300],
-                      [17,17,15,14,14,10,9,6,5,3,2,1,0])
-    sub = np.interp(f, [0,35,65,88,110,165,230,280], [42,32,12,4,2,1,.7,0])
+    limit, sub = _LIMITS
     gains = np.power(10., -amount*(sub+limit*weight)/20).astype('f')
     out = np.zeros((len(a)+N+HOP, a.shape[1]), 'f')
     for i in range(0, len(frames), 96):
@@ -95,23 +165,27 @@ def _block(a, floor, amount):
     return out[N//2:N//2+len(a)]*(2*HOP/N)
 
 
-def reduce_room(pcm, amount=1., block_hops=1536):
+def reduce_room(pcm, amount=1., block_hops=1536, *, backend='auto'):
     """Return (new PCM, report). Use the same time axis for all render passes."""
     a = _pcm(pcm)
     if not 0 <= amount <= 1 or not isinstance(block_hops, int) or block_hops < 64:
         raise ValueError('amount must be in [0,1], block_hops >= 64')
-    report, floor = analyse(a)
+    lib = resolve(backend, 'audio')
+    report, floor = _analyse(a, lib)
+    report['backend'] = 'native' if lib is not None else 'reference'
     report['amount'] = float(amount)
     report['applied'] = bool(amount and report['active'])
     if not report['applied']:
         return a.copy(), report
     # Hop-aligned margins exceed analysis + smoothing support. No audible seams.
     y = np.empty_like(a)
-    step = block_hops*HOP
+    step = (min(block_hops, 65536-130) if lib is not None else block_hops)*HOP
     for s in range(0, len(a), step):
         end = min(len(a), s+step)
         lo, hi = max(0, s-64*HOP), min(len(a), end+64*HOP)
-        z = _block(a[lo:hi].astype('f', copy=False), floor, amount)
+        block = a[lo:hi].astype('f', copy=False)
+        z = (_block(block, floor, amount) if lib is None
+             else _native_block(lib, block, floor, amount))
         y[s:end] = z[s-lo:end-lo]
     return y, report
 
